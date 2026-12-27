@@ -1,5 +1,7 @@
 # ย้ายไปทำต่อในแชท Claude ปกติ (หรือ ChatGPT)
 
+> ถ้า [PR #1](https://github.com/Cakepp/Revamp_cloudling-arcana/pull/1) ยังไม่ merge งานล่าสุดอยู่ที่ branch `claude/project-thread-0k3gsx` ไม่ใช่ `main` ต้องเลือก branch นี้ก่อนเริ่มหรือก่อนโหลด ZIP
+
 ## ทางที่ 1 (แนะนำ): Claude Code ที่ claude.ai/code เลือก repo นี้
 
 แก้ไฟล์ รันทดสอบ และ push ได้เอง วางข้อความนี้:

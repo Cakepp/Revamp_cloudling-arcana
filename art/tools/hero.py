@@ -18,6 +18,9 @@ PAL = {  # material ramps, dark -> light
  'sock': ['#a8a09b', '#c9c0c8', '#f4efe6'],
  'shoe': ['#47272c', '#6c423b'],
 }
+BASE = sum(len(v) for v in PAL.values())     # colours the source picture is matched to
+# Same looks, but one step apart in RGB, so the game can recolour these parts on their own (exact colour match in game/js/art.js).
+PAL.update(eye=['#3a2233'], thigh=['#cf7f6d', '#eda990', '#fbd6b5'], calf=['#cf7f6e', '#eda991', '#fbd6b6'], hem=['#a98271'])
 def rgb(h): return tuple(int(h[i:i+2], 16) for i in (1, 3, 5))
 NAMES = [(m, i) for m in PAL for i in range(len(PAL[m]))]
 COLS = np.array([rgb(PAL[m][i]) for m, i in NAMES], float)
@@ -34,7 +37,7 @@ def mat(ix): return np.array([NAMES[i][0] if i >= 0 else '' for i in ix.ravel()]
 def load():
     """-> 8 index images (64x64, -1 = clear) on the fixed palette."""
     a = np.array(Image.open(os.path.join(HERE, '../ref/jp_urban_studio_64_walk_SE_8f.png')).convert('RGBA'))
-    d = ((lab(a[..., :3])[:, :, None] - CLAB) ** 2).sum(-1)
+    d = ((lab(a[..., :3])[:, :, None] - CLAB[:BASE]) ** 2).sum(-1)
     ix = d.argmin(-1); ix[a[..., 3] == 0] = -1
     return [ix[:, i * 64:i * 64 + 64].copy() for i in range(N)]
 
@@ -67,13 +70,14 @@ def fix_heads(fr):
     t0, x0, x1 = head_box(fr[0]); h = fr[0][t0:t0 + HEAD_H - 1, x0:x1].copy()
     for f in fr:
         t = top(f); f[t:t + HEAD_H - 1, x0:x1] = h
+        for x, y in ((33, 9), (36, 8)): f[t + y, x] = ID['eye', 0]
     return fr
 
 def blink(f):
     f = f.copy(); t = top(f); m = mat(f)
     for y in range(t + 7, t + 11):
         for x in range(33, 38):
-            if m[y, x] in ('line', 'shoe') and x < 37: f[y, x] = ID['skin', 2]
+            if m[y, x] in ('line', 'shoe', 'eye') and x < 37: f[y, x] = ID['skin', 2]
     for x in (33, 36): f[t + 9, x] = ID['shoe', 0]
     return f
 

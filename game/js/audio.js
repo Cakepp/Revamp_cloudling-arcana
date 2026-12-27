@@ -1,0 +1,28 @@
+// Sound made in the browser: short chip effects and four small tunes. No sound files. SFX('hit'), SFX.song('town'), SFX.mute(true).
+const SFX = (() => {
+  const KEY = 'cloudling-revamp-sound'; let ac = null, out = null, mus = null, off = false, want = '', cur = '', step = 0, next = 0; const last = {};
+  try { off = localStorage.getItem(KEY) === 'off'; } catch (e) {}
+  const init = () => { if (ac || off) { if (ac && ac.state === 'suspended') ac.resume(); return; } const C = window.AudioContext || window.webkitAudioContext; if (!C) return; try { ac = new C(); out = ac.createGain(); out.gain.value = .5; out.connect(ac.destination); mus = ac.createGain(); mus.gain.value = .34; mus.connect(out); ac.resume(); } catch (e) { ac = null; } };
+  for (const e of ['pointerdown', 'touchend', 'keydown']) addEventListener(e, init, true);
+  function tone(f0, f1, t, l, v, type = 'square', to = out) { const o = ac.createOscillator(), a = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + l); a.gain.setValueAtTime(v, t); a.gain.exponentialRampToValueAtTime(.001, t + l); o.connect(a); a.connect(to); o.start(t); o.stop(t + l + .02); }
+  let nb = null; function noise(t, l, v, f, q = 1) { if (!nb) { nb = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } const s = ac.createBufferSource(), b = ac.createBiquadFilter(), a = ac.createGain(); s.buffer = nb; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; a.gain.setValueAtTime(v, t); a.gain.exponentialRampToValueAtTime(.001, t + l); s.connect(b); b.connect(a); a.connect(out); s.start(t, Math.random() * .5, l + .05); }
+  const seq = (t, ns, d, v, type) => ns.forEach((n, i) => tone(n, n, t + i * d, d * 1.7, v, type));
+  const FX = {hit: t => { noise(t, .07, .3, 1700); tone(300, 130, t, .07, .1); }, crit: t => { noise(t, .1, .4, 2600); tone(760, 190, t, .13, .14); }, swing: t => noise(t, .1, .13, 3000, .7), shoot: t => { tone(880, 420, t, .09, .07, 'triangle'); noise(t, .05, .08, 4200); }, magic: t => { tone(420, 1250, t, .22, .09, 'triangle'); tone(630, 1700, t + .05, .2, .05); },
+    pop: t => { tone(340, 950, t, .1, .11, 'triangle'); noise(t, .06, .12, 900); }, hurt: t => tone(230, 85, t, .16, .16, 'sawtooth'), die: t => seq(t, [392, 330, 262, 196], .15, .12, 'triangle'), heal: t => seq(t, [523, 659, 784], .07, .09, 'triangle'), buff: t => seq(t, [440, 554, 659], .06, .08), coin: t => seq(t, [988, 1319], .06, .07), item: t => seq(t, [659, 880], .07, .09, 'triangle'),
+    level: t => seq(t, [523, 659, 784, 1047, 784, 1047], .09, .11), quest: t => seq(t, [659, 784, 988, 1319], .09, .09), job: t => seq(t, [392, 523, 659, 784, 1047, 1319], .11, .1), gate: t => { tone(180, 720, t, .5, .1, 'triangle'); tone(270, 1080, t + .08, .5, .05); }, boss: t => { noise(t, .5, .4, 300); seq(t + .1, [262, 330, 392, 523, 659, 784], .1, .11); }, tap: t => tone(700, 860, t, .04, .05, 'triangle')};
+  // tunes: 16 steps a bar, number = half steps above the root, '.' = rest
+  const N = s => s.trim().split(/\s+/).map(x => x === '.' ? null : +x);
+  const SONG = {
+    town: {root: 60, bpm: 92, lead: N('7 . 4 . 0 . 4 . 9 . 7 . . . . . 5 . 4 . 2 . 5 . 4 . . . 2 . . . 7 . 4 . 0 . 4 . 12 . 9 . 7 . . . 5 . 4 . 2 . 4 . 0 . . . . . . .'), bass: N('0 . . . 7 . . . 5 . . . 0 . . . 2 . . . 7 . . . 0 . . . 7 . . . 0 . . . 7 . . . 5 . . . 9 . . . 5 . . . 7 . . . 0 . . . 0 . . .')},
+    field: {root: 62, bpm: 112, lead: N('0 . 4 7 . 7 9 . 7 . 4 . 2 . . . 5 . 5 9 . 9 7 . 4 . 2 . 0 . . . 0 . 4 7 . 12 11 . 9 . 7 . 4 . . . 5 . 7 9 . 7 4 . 2 . 4 . 0 . . .'), bass: N('0 . 7 . 0 . 7 . 5 . 9 . 7 . 7 . 5 . 9 . 5 . 9 . 0 . 7 . 0 . 7 . 0 . 7 . 0 . 7 . 5 . 9 . 0 . 7 . 5 . 9 . 7 . 11 . 0 . 7 . 0 . . .')},
+    wood: {root: 57, bpm: 96, lead: N('0 . . 3 . . 7 . 5 . . 3 . . . . 2 . . 3 . . 5 . 0 . . . . . . . 0 . . 3 . . 7 . 10 . . 8 . . 7 . 5 . . 7 . . 3 . 0 . . . . . . .'), bass: N('0 . . . 7 . . . 5 . . . 3 . . . 7 . . . 2 . . . 0 . . . 7 . . . 0 . . . 7 . . . 3 . . . 8 . . . 5 . . . 7 . . . 0 . . . 0 . . .')},
+    boss: {root: 57, bpm: 138, lead: N('0 0 . 3 . 5 . 6 7 . 6 . 5 . 3 . 0 0 . 3 . 5 . 8 7 . . 10 . 8 . 7 0 0 . 3 . 5 . 6 7 . 12 . 10 . 7 . 8 . 7 . 5 . 3 . 2 . . 3 . 2 . .'), bass: N('0 . 0 0 . 0 . 0 3 . 3 3 . 3 . 3 5 . 5 5 . 5 . 5 7 . 7 7 . 7 . 7 0 . 0 0 . 0 . 0 3 . 3 3 . 3 . 3 8 . 8 8 . 8 . 8 7 . 7 7 . 7 . 7')}};
+  const hz = n => 440 * 2 ** ((n - 69) / 12);
+  setInterval(() => {
+    if (!ac || off || ac.state !== 'running' || document.hidden) { next = 0; return; } if (want !== cur) { cur = want; step = 0; next = 0; } const s = SONG[cur]; if (!s) return; if (next < ac.currentTime) next = ac.currentTime + .05; const d = 60 / s.bpm / 4;
+    while (next < ac.currentTime + .35) { const a = s.lead[step % s.lead.length], b = s.bass[step % s.bass.length]; if (a !== null) { tone(hz(s.root + 12 + a), hz(s.root + 12 + a), next, d * 2.6, .1, 'triangle', mus); tone(hz(s.root + 24 + a), hz(s.root + 24 + a), next, d * 1.2, .022, 'square', mus); } if (b !== null) tone(hz(s.root - 12 + b), hz(s.root - 12 + b), next, d * 3, .14, 'triangle', mus); step++; next += d; }
+  }, 120);
+  const play = k => { if (!ac || off || ac.state !== 'running' || !FX[k]) return; const t = ac.currentTime; if (t - (last[k] || 0) < .05) return; last[k] = t; try { FX[k](t); } catch (e) {} };
+  play.song = k => { want = k; }; play.isOff = () => off; play.mute = v => { off = v; try { localStorage.setItem(KEY, v ? 'off' : 'on'); } catch (e) {} if (v && ac) ac.suspend(); else init(); };
+  return play;
+})();

@@ -1,5 +1,6 @@
-"""What the hero wears: 7 outfits (novice + 6 first classes), 4 hair styles, skirt or shorts.
-Hair, skin and scarf keep the base palette (hero.PAL) in every sheet, so the game can recolour them by exact colour."""
+"""What the hero wears: 7 outfits (novice + 6 first classes) and 10 hair styles. One sheet per outfit and hair style.
+Sheets keep the base palette (hero.PAL): the game puts on the colours of the class, hair, skin, eyes, legs and dyes by exact colour.
+Class colours are written to game/js/kit.js by build.py. Hats and other extras are in hero_acc.py."""
 import math
 import numpy as np
 from PIL import Image
@@ -18,7 +19,7 @@ KIT = {
  'acolyte':  dict(w='mace', cream=R('#a79bb0', '#d2c9d6', '#f2ecee', '#ffffff'), skirt=R('#8d8aa8', '#c4c1d8', '#ebe8f4'), shirt=R('#b8894a', '#e8c06a'), hem=GOLD[1], hat=R('#aea3b8', '#dad2de', '#f7f2f3', '#ffffff')),
  'summoner': dict(w='staff', cream=R('#4a3288', '#7150bd', '#9d7be4', '#cdb4fa'), skirt=R('#33265c', '#4d3b85', '#6c57ab'), shirt=R('#2f8f8a', '#63cdb9'), hem=rgb('#63cdb9'), hat=R('#412c7a', '#6546ab', '#8c69d6', '#bb9ff4'), orb=R('#2b8f93', '#5fd8c4', '#d2fff0')),
 }
-HAIRS = ['bob', 'long', 'twin', 'short']
+HAIRS = ['bob', 'long', 'twin', 'short', 'pony', 'bun', 'braid', 'wavy', 'spiky', 'side']
 H = [rgb(c) for c in hero.PAL['hair']]; S = [rgb(c) for c in hero.PAL['scarf']]
 
 def lock(pts, rs, seed=0):
@@ -35,16 +36,21 @@ def lock(pts, rs, seed=0):
                     px[x, y] = H[2 if v < -.35 else 1 if v < .35 else 0]
     return px
 
+def wave(pts, r):
+    """Curly strand: a chain of soft balls along pts."""
+    px = {}; n = 9
+    for i in range(n + 1):
+        u = i / n * (len(pts) - 1); j = min(int(u), len(pts) - 2); k = u - j; (ax, ay), (bx, by) = pts[j], pts[j + 1]
+        x, y = ax + (bx - ax) * k + (1.1 if i % 2 else -1.1), ay + (by - ay) * k; px.update(ball(x, y, r * (1 - .45 * (i / n) ** 3) - .5 * (i % 2)))
+    return px
+def ball(cx, cy, r):
+    return {(x, y): H[3 if (x - cx) + (y - cy) < -r * .9 else 2 if (x - cx) + (y - cy) * .8 < 0 else 1 if (x - cx) + (y - cy) < r * .8 else 0]
+            for y in range(64) for x in range(64) if math.hypot(x - cx, y - cy) <= r}
+
 class Kit:
-    def __init__(s, job, hair='bob', shorts=False):
-        s.k = KIT[job]; s.job = job; s.style = hair; s.shorts = shorts; s.weapon = s.k['w']
-        s.map = {}
-        for m in ('cream', 'skirt', 'shirt'):
-            for a, b in zip(hero.PAL[m], s.k.get(m, [])): s.map[rgb(a)] = b
-    def tint(s, im):
-        a = np.array(im); src = a[..., :3].copy()
-        for c, n in s.map.items(): a[(src == c).all(-1) & (a[..., 3] > 0), :3] = n
-        return Image.fromarray(a)
+    pic = Pic
+    def __init__(s, job, hair='bob'): s.k = KIT[job]; s.job = job; s.style = hair; s.weapon = s.k['w']
+    def tint(s, im): return im
 
     # ---- weapon in the hand / on the back
     def hold(s, hand, deg, up=15):
@@ -74,6 +80,13 @@ class Kit:
         if s.style == 'long' and not d:
             p.part(lock([(X(28), t + 8), (X(25), t + 16), (X(25), t + 26)], [4, 4.2, 1.2])); p.part(lock([(X(38), t + 9), (X(39.5), t + 17), (X(39), t + 22)], [2, 1.8, .6]))
         if s.style == 'twin' and not d: s.tails(p, t, dx, d)
+        if s.style == 'wavy' and not d:
+            for a, k in ((26, -1), (38, 1)): p.part(wave([(X(a), t + 8), (X(a + k * 2.5), t + 16), (X(a + k * 2), t + 26)], 4.4 if k < 0 else 2.6))
+        if s.style == 'pony' and not d: p.part(lock([(X(26), t + 3), (X(20.5), t + 5), (X(18.5), t + 13), (X(21), t + 21)], [1.8, 3.2, 3, .5])); s.tie(p, X(24), t + 3)
+        if s.style == 'side' and not d: p.part(lock([(X(40), t + 8), (X(44), t + 13), (X(43.5), t + 19), (X(41.5), t + 25)], [1.6, 2.9, 2.7, .5]))
+        if s.style == 'bun':
+            for a in (25.5, 38.5): p.part(ball(X(a), t + .5, 3.5))
+    def tie(s, p, x, y): p.part({(round(x) + a, y + b): S[2 if b < 1 else 1] for a in (0, 1) for b in (-1, 0, 1)})
     def tails(s, p, t, dx, d):
         a, b = ((24, 41) if not d else (23, 40))
         for x, k in ((a, -1), (b, 1)):
@@ -86,12 +99,12 @@ class Kit:
         f = f.copy(); t = top(f); m = mat(f)
         for y in range(t + 24, t + 26):                                              # coloured hem on the jacket
             for x in range(64):
-                if m[y, x] == 'cream' and y == t + 24 and s.k.get('hem'): f[y, x] = -9
-        if s.shorts:                                                                 # shorts: cover the leg down to the knee
-            for y in range(t + 30, t + 35):
-                for x in range(64):
-                    if m[y, x] in ('skin', 'sock') and 25 < x < 39: f[y, x] = ID['skirt', 1 if m[y, x - 1] != 'line' else 2] if y < t + 34 else ID['skirt', 0]
-        if s.style == 'short':                                                       # cropped sides
+                if m[y, x] == 'cream' and y == t + 24: f[y, x] = -9
+        leg = np.arange(64)[:, None] >= t + 31                                       # bare legs get their own colours: stockings, shorts, trousers
+        for i in range(3):
+            f[(f == ID['skin', i]) & leg] = ID['thigh', i]
+            f[(f == ID['thigh', i]) & (np.arange(64)[:, None] >= t + 35)] = ID['calf', i]
+        if s.style in ('short', 'spiky'):                                                       # cropped sides
             for y in range(t + 9, t + 13):
                 xs = np.nonzero(f[y] >= 0)[0] if y < t + 12 else []
                 if len(xs):
@@ -100,10 +113,13 @@ class Kit:
                     e = np.nonzero(f[y] >= 0)[0]
                     f[y, e[0]] = ID['line', 0]
                     if d: f[y, e[-1]] = ID['line', 0]
-        hem = f == -9; f[hem] = ID['cream', 0]; p = Pic(); p.body(np.array(hero.image(f)))
-        if hem.any(): p.a[hem] = (*s.k['hem'], 255)
+        hem = f == -9; f[hem] = ID['hem', 0]; p = Pic(); p.body(np.array(hero.image(f)))
         if s.job == 'swordman': s.shoulder(p, (27, t + 18) if not d else (37, t + 18))
-        if s.style == 'short' and s.job in ('novice', 'rogue', 'acolyte'):
+        if s.style == 'spiky':
+            sg = 1 if not d else -1; Y = lambda x: 32 + (x - 32) * sg
+            for ax, ay, bx, by, r in ((26, 6, 20, 3, 2.6), (25, 9, 20, 10, 2), (27, 3, 23, -3, 2.8), (31, 2, 30, -5, 3), (35, 2, 37, -5, 2.8), (38, 4, 43, 0, 2.2)): p.part(lock([(Y(ax), t + ay), (Y(bx), t + by)], [r, .4]))
+            p.part({(x, y): H[2 if x < 34 else 1] for x in range(26, 38) for y in range(t + 2, t + 5) if abs(x - 31.5) < 3 + y - t}, None)
+        if s.style == 'short':
             sg = 1 if not d else -1
             for x, y, r in ((28, 2, 2.4), (32, 0, 2.8), (36, 2, 2.2)): p.part(lock([(32 + (x - 32) * sg, t + y + 2), (32 + (x - 34) * sg, t + y - 2)], [r, .4]), None if y else rgb(hero.PAL['line'][0]))
         if d and s.style == 'long':
@@ -112,75 +128,13 @@ class Kit:
                 for y in range(t + 10, t + 24):
                     if p.a[y, x, 3]: p.a[y, x] = (*H[0 if x != 28 else 3], 255)
         if d and s.style == 'twin': s.tails(p, t, 0, d)
-        getattr(s, 'hat_' + s.job)(p, t, d); return p.a
-
-    # ---- hats
-    def dome(s, cx, y0, y1, rx, bend=0, pw=2.0, ramp=None):
-        """Rounded cap from y0 (top) to y1."""
-        r = ramp or s.k['hat']; px = {}
-        for y in range(y0, y1 + 1):
-            k = (y1 - y) / max(1, y1 - y0 + .6); w = rx * (1 - k ** pw) ** (1 / pw); c = cx + bend * k * k
-            for x in range(64):
-                if abs(x - c) <= w: v = (x - c) / rx * .8 - k * .5; px[x, y] = r[3 if v < -.62 else 2 if v < -.02 else 1 if v < .5 else 0]
-        return px
-    def brim(s, cx, cy, rx, ry, tilt=0):
-        r = s.k['hat']; px = {}
-        for y in range(64):
-            for x in range(64):
-                u, v = (x - cx) / rx, (y - cy - (x - cx) * tilt) / ry
-                if u * u + v * v <= 1: px[x, y] = r[3 if v < -.2 and u < -.1 else 2 if v < .35 else 1]
-        return px
-    def band(s, px, y0, y1, c):
-        for (x, y) in list(px):
-            if y0 <= y <= y1: px[x, y] = c[0 if (x + 1, y) not in px or x > 37 else 1]
-    def hat_novice(s, p, t, d): pass
-    def cone(s, p, t, bend, tip, c, d):
-        px = {}; r = s.k['hat']; cx = 32.5 if not d else 31.5
-        for y in range(t - 10, t + 4):
-            k = (t + 3 - y) / 13; w = 7.6 * (1 - k) ** .85 + .8; q = cx + bend * k ** 2.2
-            for x in range(64):
-                if abs(x - q) <= w: v = (x - q) / w; px[x, y] = r[3 if v < -.6 else 2 if v < 0 else 1 if v < .62 else 0]
-        s.band(px, t, t + 1, c); p.part(s.brim(cx, t + 4, 12.5, 2.7)); p.part(px)
-        if tip: p.star(round(cx + bend), t - 9, 3)
-    def hat_magician(s, p, t, d): s.cone(p, t, -5 if not d else 5, False, GOLD, d)
-    def hat_summoner(s, p, t, d): s.cone(p, t, 6 if not d else -6, True, s.k['shirt'], d)
-    def hat_swordman(s, p, t, d):
-        cx = 32 if not d else 32; px = s.dome(cx, t - 2, t + 5, 8.6)
-        for (x, y) in list(px):
-            if y >= t + 4: px[x, y] = GOLD[1 if x < 37 else 0]
-            elif x == cx + (1 if not d else 0): px[x, y] = s.k['hat'][3]
-        p.part(px)
-        W = ((25, -1) if not d else (39, 1)); wing = {}                               # little wing on the temple
-        for i, row in enumerate(("...2", "..32", ".332", "3322", ".321", "..21")):
-            for j, ch in enumerate(row):
-                if ch != '.': wing[W[0] + W[1] * (3 - j) + (0 if d else 1), t - 2 + i] = R('#a9b4c8', '#d5dde8', '#eef3f7', '#ffffff')[int(ch)]
-        p.part(wing)
-    def hat_ranger(s, p, t, d):
-        f = 1 if not d else -1; cx = 32
-        fe = lock([(cx - 5 * f, t + 1), (cx - 10 * f, t - 3), (cx - 14 * f, t - 9)], [1.6, 1.8, .4])   # feather
-        p.part({q: [rgb('#c04a3c'), rgb('#e4694c'), rgb('#ffa777')][H.index(c)] for q, c in fe.items()})
-        px = s.dome(cx, t - 5, t + 2, 8.2, 2.5, 1.7); s.band(px, t + 1, t + 2, R('#5a3a26', '#8f6140')); p.part(px)
-        b = {}
-        for x in range(64):
-            u = (x - 22) / 25
-            if 0 <= u <= 1:
-                y = t + 3 + round(1.8 * math.sin(u * 3.1) - (u > .85))
-                for a in range(2 if .06 < u < .94 else 1): b[x, y + a] = s.k['hat'][2 if a == 0 and u < .7 else 1]
-        p.part(b)
-    def hood(s, p, t, d):
-        a = p.a; r = s.k['hat']; px = {}
-        for y in range(t, t + 12):
-            for x in range(64):
-                c = tuple(a[y, x, :3])
-                if a[y, x, 3] and c in H and (d or y < t + 5 or x < 28 or x > 38): px[x, y] = r[min(3, H.index(c) + (1 if x < 31 and y < t + 7 else 0))]
-        for q in s.dome(32, t - 2, t + 3, 7).items(): px.setdefault(*q)
-        for b in range(4):                                                            # soft point at the back
-            for e in range(4 - b): px[(24 - b if not d else 39 + b), t + 3 + e + b // 2] = r[1 if e else 2]
-        p.part(px)
-        if not d:
-            for x in range(27, 39): p.a[t + 5 + (x > 36), x] = (*s.k['hem'], 255)
-    def hat_rogue(s, p, t, d): s.hood(p, t, d)
-    def hat_acolyte(s, p, t, d):
-        px = s.dome(32, t - 5, t + 3, 7.8, 0, 2.6); s.band(px, t + 2, t + 3, GOLD); p.part(px)
-        if not d:
-            for x, y in ((34, -4), (34, -3), (34, -2), (34, -1), (34, 0), (33, -2), (35, -2), (32, -2), (36, -2)): p.a[t + y, x] = (*GOLD[1], 255)
+        if d and s.style == 'wavy':
+            p.part(wave([(28, t + 9), (26.5, t + 17), (28, t + 26)], 4)); p.part(wave([(36, t + 9), (37.5, t + 17), (36, t + 26)], 4)); p.part(wave([(32, t + 8), (32, t + 18), (32, t + 27)], 4.4), None)
+        if d and s.style == 'pony': p.part(lock([(32, t + 3), (32, t + 9), (31, t + 17), (30, t + 24)], [2.4, 3.6, 3, .5])); s.tie(p, 31, t + 3)
+        if d and s.style == 'side': p.part(lock([(24, t + 8), (20, t + 13), (20.5, t + 19), (22.5, t + 25)], [1.6, 2.9, 2.7, .5])); s.tie(p, 22, t + 9)
+        if not d and s.style == 'side': s.tie(p, 40, t + 8)
+        if s.style == 'braid':
+            x0, x1, n = (27, 26, 5) if not d else (32, 31, 6)
+            for i in range(n): p.part(ball(x0 + (x1 - x0) * i / n + (.6 if i % 2 else -.6), t + (12.5 if not d else 11) + i * 2.9, 2.5 - i * .12))
+            y = t + (13 if not d else 11) + n * 3; s.tie(p, x1, y); p.part(lock([(x1 + .5, y + 2), (x1 + .5, y + 5)], [1.5, .6]))
+        return p.a

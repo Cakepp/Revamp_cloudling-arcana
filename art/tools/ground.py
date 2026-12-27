@@ -2,8 +2,14 @@
 World size and path shape are repeated in game/js/map.js: change both together."""
 import math, random
 import numpy as np
+import town as kit
 from PIL import Image
 W, H = 1792, 1088
+VH = H + 130                                   # picture height: the island ends in a cliff, sky shows below (clear pixels)
+NORTH, SOUTH = 92, H - 30                      # foot of the back cliff, edge of the front cliff
+PONDS = [(330, 250, 74), (1350, 905, 66)]  # x, y, half width (half height = half of that)
+WATER = ['#2f6f9e', '#3f8fc0', '#5fb4dc', '#93d6ee', '#d6f4fb']
+BANK = ['#6e4d38', '#8b6546', '#a97f55']
 VX, VY, VR = 262, 560, 178                      # village square: centre and half width (half height = half of that)
 FOREST = 1040                                  # x where the forest begins
 G = ['#6d9e4c', '#7dab54', '#92bb5b']            # shade, base, sun
@@ -22,6 +28,17 @@ def noise(rng, cx, cy):
     return (g[yi][:, xi] * (1 - fx) + g[yi][:, xi + 1] * fx) * (1 - fy) + (g[yi + 1][:, xi] * (1 - fx) + g[yi + 1][:, xi + 1] * fx) * fy
 def path_y(x): return 560 + 74 * math.sin((x - 262) / 190)
 def path_x(y): return 700 + 60 * math.sin(y / 120)          # side path, up and down from the main one
+def stone(x, y, sw=17, sh=11): return kit.stones(x, y, sw, sh, 5)
+def wall(im, x, y0, y1, lip, pal, fade=0):
+    """One column of cliff face from y0 to y1, stones getting darker downwards, grass hanging over the top by lip pixels."""
+    for y in range(max(0, y0), y1):
+        t = stone(x, y); k = (y - y0) / max(1, y1 - y0)
+        if t and k > .62: t -= 1
+        if t > 1 and k > .85: t -= 1
+        c = kit.ROCK[t] if y > y0 + lip + 3 else kit.ROCK[max(0, t - 2)]
+        if fade: c = tuple(round(v + (w - v) * k * fade) for v, w in zip(c, (92, 104, 150)))
+        im[y, x] = c
+    for y in range(max(0, y0), min(y1, y0 + lip)): im[y, x] = rgb(pal[0] if y > y0 + lip - 2 else pal[1])
 def build():
     rng = np.random.default_rng(11); r = random.Random(5)
     n = noise(rng, 96, 44) * .72 + noise(rng, 30, 15) * .28
@@ -87,4 +104,78 @@ def build():
             pc = r.choice(('#e7dcff', '#bfe8ff', '#ffd2dc') if wood[y, x] else ('#fff6e6', '#ffd2dc', '#ffe07a')); 
             for a, b in ((0, -1), (-1, 0), (1, 0), (0, 1)): put(x + a, y + b, pc)
             put(x, y, '#f0a63c' if pc != '#ffe07a' else '#d9762e'); put(x, y + 2, BL_[0]); put(x + 1, y + 3, BL_[0])
-    return Image.fromarray(im)
+    # plaza stands a step above the grass: a curb along its front edge
+    for x in range(VX - VR - 14, VX + VR + 14):
+        col = np.nonzero(town[:, x])[0]
+        if len(col):
+            y = col.max()
+            for k in range(5): im[y + 1 + k, x] = kit.ROCK[0 if k == 4 or (x + k // 3 * 6) % 13 == 0 else 3 if k == 0 else 2 if k < 3 else 1]
+            im[y, x] = rgb(STONE[3])
+    # ponds: inner bank, deep and shallow water, lily pads, stones on the rim
+    for px, py, R in PONDS:
+        edge = lambda x, y: math.hypot((x - px) / R, (y - py) / (R / 2)) + (wob[y, x] - .5) * .16
+        for y in range(py - R // 2 - 14, py + R // 2 + 16):
+            for x in range(px - R - 14, px + R + 14):
+                d = edge(x, y)
+                if d < 1: up = edge(x, y - 5) >= 1; up2 = edge(x, y - 9) >= 1; im[y, x] = rgb(BANK[0] if edge(x, y - 2) >= 1 else BANK[1] if up else WATER[0] if up2 else WATER[1] if d < .62 else WATER[2] if d < .93 or y < py else WATER[3])
+                elif d < 1.07: im[y, x] = rgb((FB if wood[y, x] else BL)[2 if y < py else 0])
+        for i in range(9):
+            a = r.random() * 6.283; q = .3 + r.random() * .4; x0, y0 = round(px + math.cos(a) * R * q), round(py + 4 + math.sin(a) * R / 2 * q); w = r.choice((5, 6, 7))
+            for y in range(-w // 2, w // 2 + 1):
+                for x in range(-w, w + 1):
+                    v = (x / w) ** 2 + (y / (w / 2)) ** 2
+                    if v <= 1 and not (x > 0 and abs(y) < x * .3): im[y0 + y, x0 + x] = rgb('#58a860' if (x + y * 2) > 0 else '#7fcf74'); im[y0 + y + 1, x0 + x] = im[y0 + y + 1, x0 + x] if v < .6 else rgb(WATER[0])
+            if i % 3 == 0:
+                for a, b, c in ((0, -1, '#ffffff'), (-1, 0, '#ffd2dc'), (1, 0, '#ffb8ca'), (0, 0, '#ffe07a'), (0, 1, '#ff9cb5'), (-1, -1, '#ffffff'), (1, -1, '#ffd2dc')): put(x0 + a, y0 - 1 + b, c)
+        for i in range(26):
+            a = i / 26 * 6.283 + r.random() * .2; x0, y0 = round(px + math.cos(a) * R * 1.03), round(py + 1 + math.sin(a) * R * .515); w = r.choice((3, 4, 5, 6))
+            if r.random() < .3: continue
+            for y in range(-w // 2 - 1, w // 2 + 2):
+                for x in range(-w - 1, w + 2):
+                    v = math.hypot(x / w, y / (w * .62))
+                    if v <= 1.25: im[y0 + y, x0 + x] = kit.ROCK[0] if v > 1 else kit.ROCK[4 if x + y * 2 < -w * .7 else 3 if x + y * 2 < w * .5 else 2]
+    # back cliff and front cliff
+    out_ = np.zeros((VH, W, 4), np.uint8); out_[:H, :, :3] = im; out_[:H, :, 3] = 255; im = out_[..., :3].copy(); al = np.zeros((VH, W), np.uint8); al[:H] = 255
+    up = noise(rng, 88, 40)[10]; dn = noise(rng, 70, 40)[10]; sm = noise(rng, 34, 40)[10]; tip = noise(rng, 46, 40)[10]
+    for x in range(W):
+        pal = (FB[0], F[0], F[1], F[2]) if wood[60, x] else (BL[0], G[0], G[1], G[2]); lip = r.choice((2, 3, 3, 4, 5, 7))
+        y1 = round(NORTH - 8 + 12 * sm[x]); y0 = round(20 + 26 * up[x]); wall(im, x, y0, y1, lip, pal)
+        for k in range(3): im[y1 + k, x] = im[y1 + k, x] * .72 if k < 2 else im[y1 + k, x] * .86                       # contact shade at the foot
+        if y0 > 1: im[y0 - 1, x] = rgb(pal[3])
+        ye = round(SOUTH - 6 + 14 * dn[x]); yb = round(ye + 38 + 50 * tip[x] * (.5 + .5 * sm[x])); im[ye:, x] = 0; al[ye:, x] = 0; wall(im, x, ye, min(VH, yb), lip, (BL[0], G[0]) if not wood[H - 40, x] else (FB[0], F[0]), .55); al[ye:min(VH, yb), x] = 255
+        im[ye - 1, x] = rgb(pal[3]); im[ye - 2, x] = rgb((FB if wood[H - 40, x] else BL)[2])
+    return Image.fromarray(np.dstack([im, al]))
+
+def arena():
+    """Boss clearing behind the purple gate, 800x600: ring of light earth 300 wide on each side of (400, 320), dark forest around."""
+    global W, H
+    keep = W, H; W, H = 800, 600; rng = np.random.default_rng(21); r = random.Random(8)
+    n = noise(rng, 90, 42) * .7 + noise(rng, 28, 14) * .3; wob = noise(rng, 30, 15); m = noise(rng, 64, 30) * .7 + noise(rng, 20, 9) * .3; yy, xx = np.mgrid[0:H, 0:W]
+    pal = R('#2c5a4a', '#347060', '#40826c', '#58986c'); E = R('#5e4a5a', '#7c6470', '#9a8088', '#b89c9c'); im = np.zeros((H, W, 3), np.uint8)
+    im[:] = pal[1]; im[n < .42] = pal[0]; im[n > .62] = pal[2]
+    d = np.hypot((xx - 400) / 312, (yy - 320) / 156) + (wob - .5) * .07; ring = d < 1
+    im[ring] = E[2]; im[ring & (m > .64)] = E[3]; im[ring & (m < .3)] = E[1]
+    for q in (.5, .86):                                                     # rune circle of set stones
+        k = int(200 * q)
+        for i in range(k):
+            a = i / k * 6.283; x0, y0 = round(400 + math.cos(a) * 312 * q), round(320 + math.sin(a) * 156 * q)
+            if i % 6 == 5: continue
+            for y in range(-2, 3):
+                for x in range(-5, 6):
+                    if abs(x / 5.2) ** 2.4 + abs(y / 2.6) ** 2.4 <= 1: im[y0 + y, x0 + x] = STONE_[3 if x + 2 * y < -4 else 2 if x + 2 * y < 3 else 1]
+                    elif abs(x / 6) ** 2.4 + abs(y / 3.3) ** 2.4 <= 1: im[y0 + y, x0 + x] = E[0]
+    for i in range(6):                                                      # glowing mushroom runes
+        a = i / 6 * 6.283 + .5; x0, y0 = round(400 + math.cos(a) * 212), round(320 + math.sin(a) * 106)
+        for x, y in [(x, 0) for x in range(-7, 8)] + [(x, -1) for x in (-7, -6, 6, 7)] + [(x, -2) for x in (-6, -5, 5, 6)] + [(x, -3) for x in range(-4, 5)] + [(x, y) for x in (-2, 2) for y in (1, 2, 3)] + [(x, 4) for x in range(-2, 3)]: im[y0 + y, x0 + x] = rgb('#c0a0ff')
+    for x in range(W):                                                      # sunken ring: dark lip at the back, light lip in front, grass hanging in
+        k = r.choice((0, 1, 2, 3))
+        c = np.nonzero(ring[:, x])[0]
+        if len(c):
+            a, b = c.min(), c.max(); im[a:a + 5, x] = rgb('#3c3040'); im[a + 5:a + 8, x] = E[0]; im[max(0, a - 1):a + k, x] = pal[2]; im[b - k:b + 1, x] = pal[2]; im[b - k, x] = rgb('#86bf85')
+    for _ in range(1500):
+        x, y = r.randrange(W - 3), r.randrange(4, H)
+        if not ring[y, x]:
+            for a in range(r.choice((2, 3))): im[y - a, x] = pal[3 if r.random() < .5 else 0]
+    W, H = keep; return Image.fromarray(im)
+def R(*a): return [rgb(c) for c in a]
+STONE_ = R('#6c5c74', '#8f7f96', '#b4a4ba', '#d8cbdc')

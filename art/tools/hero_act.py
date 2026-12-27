@@ -1,7 +1,7 @@
 """Fighting poses for the hero, built from layers: legs (from the walk) + torso + head + drawn arms + weapon.
 One sheet = 28 columns x 2 rows of 64x64 cells, foot (32, 53). Row 0 faces down-right, row 1 up-right.
 0-7 walk, 8 breathe, 9 blink, 10 stand, 11-16 basic attack, 17-22 cast, 23-24 hurt, 25-27 fall.
-Clothes, hats, hair and weapons come from hero_kit.Kit."""
+Clothes, hair and weapons come from hero_kit.Kit; hats, wings and the like are separate sheets drawn by hero_acc.py with the same poses."""
 import math
 import numpy as np
 from PIL import Image
@@ -165,14 +165,14 @@ def poses(d, kit):
         bk = back(st); st = rear(bk, (2, 0, 0), (-1.6, 0, 0)); wide = rear(bk, (5, 0, 0), (-5, 0, .2)); face = st
         for k, f in enumerate(rear_walk(bk) + [hero.idle(st), st, st]):              # arms swing against the legs
             b = top(f) - top(bk); w = math.cos(k / 4 * math.pi) if k < 8 else .25; m = lambda p, q: (p[0] + (q[0] - p[0]) * (w + 1) / 2, p[1] + b + (q[1] - p[1]) * (w + 1) / 2)
-            p = Pic(); kit.hair_behind(p, f, d); p.arm([(F[0], F[1] + b), m((23, 32), (25, 32)), m((20.5, 36.5), (28, 35))], True)
+            p = kit.pic(); kit.hair_behind(p, f, d); p.arm([(F[0], F[1] + b), m((23, 32), (25, 32)), m((20.5, 36.5), (28, 35))], True)
             p.body(kit.dress(f, d)); kit.stow(p, d); p.arm([(36, 28 + b), m((40, 32.5), (37.5, 34)), m((42.5, 35.5), (36, 39))]); kit.shoulder(p, (36, 28 + b)); out.append(Image.fromarray(p.a))
     else:
         for f in fr + [hero.idle(s0), blink(s0), s0]:
-            p = Pic(); kit.stow(p, d); kit.hair_behind(p, f, d); p.body(kit.dress(f, d)); out.append(Image.fromarray(p.a))
+            p = kit.pic(); kit.stow(p, d); kit.hair_behind(p, f, d); p.body(kit.dress(f, d)); out.append(Image.fromarray(p.a))
     def pic(body, near, far, held=None, behind=False, dx=0, dy=0, smear=None, star=None, armback=False, stow=False, late=None):
         """held = function(pic) drawing the weapon; behind = weapon is behind the body."""
-        p = Pic(); o = lambda q: (q[0] + dx, q[1] + dy)
+        p = kit.pic(); o = lambda q: (q[0] + dx, q[1] + dy)
         if stow and not d: kit.stow(p, d)
         kit.hair_behind(p, body, d, dx, dy)
         if held and behind: held(p)
@@ -277,13 +277,13 @@ def poses(d, kit):
         pic(st, [(39, 33), (41, 37)], [(23, 31), (21, 34)], dx=-1, stow=True)
     # ---- fall: buckle, kneel, lie down
     k = np.zeros_like(np.array(out[-1])); k[9:53] = np.array(out[-1])[:44]
-    q = Pic(); q.a = k; sh = [hero.rgb(c) for c in hero.PAL['shoe']]; so = [hero.rgb(c) for c in hero.PAL['sock']]; sg = 1 if d else -1
+    q = kit.pic(); q.a = k; sh = [hero.rgb(c) for c in hero.PAL['shoe']]; so = [hero.rgb(c) for c in hero.PAL['sock']]; sg = 1 if d else -1
     for cx in (28, 34):                                                               # folded legs, shoes pointing back
         px = {(cx + sg * a, 51 + b): (so[1] if a < 2 else sh[1 if b < 1 else 0]) for a in range(-2, 6) for b in range(3) if not (a == 5 and b == 0)}
         q.part(px)
     n = len(out); pic(blink(st) if not d else st, [(24, 33), (22, 37)], [(40, 31), (42, 36)]); lay = np.array(out.pop())
     lie = np.array(Image.fromarray(lay).rotate(90))                                   # exact quarter turn: no blur
-    ys, xs = np.nonzero(lie[..., 3]); lie = np.roll(lie, (54 - ys.max(), 32 - (xs.min() + xs.max()) // 2), (0, 1))
+    ys, xs = np.nonzero(np.array(hero.image(st).rotate(90))[..., 3]); lie = np.roll(lie, (54 - ys.max(), 32 - (xs.min() + xs.max()) // 2), (0, 1))
     out += [out[-1], Image.fromarray(q.a), Image.fromarray(lie)]
     return [kit.tint(im) for im in out]
 

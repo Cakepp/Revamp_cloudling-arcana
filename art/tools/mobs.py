@@ -165,7 +165,7 @@ def jelly(k, pal, z=SMALL):
 # old mushroom steps with its feet instead of hopping: (squash, lift, left foot, right foot)
 STEP = [(0, 0, 0, 0), (.02, 0, 1, 0), (-.02, 1, 2, 0), (-.01, 1, 1, 0), (0, 0, 0, 0), (.02, 0, 0, 1), (-.02, 1, 0, 2), (-.01, 1, 0, 1)]
 def mush(k, pal='red', z=SMALL, face_=True):
-    P = CAPS[pal]; sq, lift, bl = MOVE[k]; a = b = 0; cx = FX; big = 1 + (z > 1.5)
+    P = CAPS[pal]; sq, lift, bl = MOVE[k]; a = b = 0; cx = FX; big = 1 + (z > 1.5) + 2 * (z > 2.5)
     if 8 <= k < 16: sq, lift, a, b = STEP[k - 8]; bl = 0
     base = FY - lift; out = Cv()
     for s, up in ((-1, a), (1, b)):                                          # brown feet
@@ -188,7 +188,7 @@ def mush(k, pal='red', z=SMALL, face_=True):
                 dy = (y + .5 - Y) / b / z; dx = (x + .5 - X + s * (y + .5 - Y) * sl) / a / z
                 if abs(dx) ** 2.6 + abs(dy) ** 2.6 <= 1: cap.put(x, y, mix(P['r'][3], W, .45) if dy > .72 else SPOT[0] if dy > .4 or dx * s > .8 else SPOT[1], P['ol'])
     for (x, y) in ks:
-        if -2 * z <= x - cx < 2 * z and 0 <= y - y0 - round(H * .66) < 2 * z: cap.put(x, y, SPOT[1], P['ol'])
+        if (math.hypot((x + .5 - cx) / 9, (y + .5 - y0 - H * .68) / 6.5) <= 1) if big > 2 else (-2 * z <= x - cx < 2 * z and 0 <= y - y0 - round(H * .66) < 2 * z): cap.put(x, y, SPOT[1], P['ol'])
     out.over(cap)
     if big > 1 and face_: out.over(crown(cx, y0 + 1))
     return out.image()

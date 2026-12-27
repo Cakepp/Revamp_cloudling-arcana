@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><title>Cloudling Arcana ฉบับใหม่ เฟสแรก</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<link rel="stylesheet" href="css/style.css"></head><body>
+<canvas id="c" tabindex="0" aria-label="ฉากเกม ใช้ปุ่มลูกศรเดิน กดเว้นวรรคเพื่อโจมตี"></canvas>
+<div id="hud" hidden>
+  <button id="who" class="px" aria-label="เปิดหน้าตัวละคร"><b id="hName"></b><span id="hJob"></span>
+    <i class="bar hp"><u></u><s></s></i><i class="bar sp"><u></u><s></s></i><i class="bar xp"><u></u><s></s></i></button>
+  <div id="right"><canvas id="mini" class="px" width="90" height="55" aria-hidden="true"></canvas><div id="purse" class="px"><span class="ic" data-i="gold"></span><b id="hGold"></b></div><button id="auto" class="px" aria-pressed="false">ออโต้</button><button id="bagB" class="px">กระเป๋า</button><button id="snd" class="px">ปิดเสียง</button></div>
+  <button id="quest" class="px"></button>
+  <div id="boss" class="px" hidden><b>ราชาเห็ดพองลม</b><i><u></u></i></div>
+  <button id="talk" class="px hot" hidden></button>
+  <button id="jobUp" class="px hot" hidden>เลือกอาชีพได้แล้ว</button>
+  <div id="zone"></div><div id="toast" role="status"></div>
+  <div id="pad"><button id="bPot" class="act"><span class="ic" data-i="pot"></span><em></em><s></s></button><div id="skills"></div><button id="bAtk" class="act big" aria-label="โจมตี"><span class="ic" data-i="attack"></span></button></div>
+</div>
+<div id="screen"></div>
+<script src="js/data.js"></script><script src="js/rules.js"></script><script src="js/map.js"></script><script src="js/kit.js"></script><script src="js/art.js"></script><script src="js/audio.js"></script><script src="js/game.js"></script><script src="js/quest.js"></script><script src="js/draw.js"></script><script src="js/ui.js"></script>
+</body></html>

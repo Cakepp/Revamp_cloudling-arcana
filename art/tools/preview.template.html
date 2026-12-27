@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><title>ฮีโร่เดินกับมอน</title>
+<meta name="claude:search" content="ฉากทุ่งหญ้าพิกเซลที่เดินเล่นได้ ฮีโร่ผมดำผ้าพันคอแดงเดินได้สี่ทิศ มีมอนเยลลี่กับเห็ดเด้งอยู่รอบๆ ลากนิ้ว แตะพื้น หรือกดปุ่มลูกศรเพื่อเดิน และสลับระยะกล้องได้ Playable pixel art RPG meadow sample, walking character with slime monsters.">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#6d9e4c;overscroll-behavior:none}
+body{font:16px/1.4 "Noto Sans Thai",Thonburi,"Leelawadee UI",sans-serif;color:#fff3da;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;left:0;top:0;image-rendering:pixelated;touch-action:none}
+canvas:focus-visible{outline:3px solid #fff3da;outline-offset:-3px}
+#cam{position:fixed;right:12px;top:12px;display:flex;border:3px solid #241927;background:#241927;gap:3px}
+#cam button{font:inherit;min-height:44px;padding:0 14px;border:0;background:#5a3346;color:#fff3da;cursor:pointer}
+#cam button[aria-pressed=true]{background:#a93649}
+#cam button:focus-visible{outline:3px solid #ffe07a}
+#tip{position:fixed;left:0;right:0;bottom:22px;text-align:center;pointer-events:none}
+#tip span{display:inline-block;background:#241927;padding:8px 14px}
+#tip.off{visibility:hidden}
+</style></head><body>
+<canvas id="c" tabindex="0" aria-label="ฉากทุ่งหญ้า ใช้ปุ่มลูกศรเดิน"></canvas>
+<div id="cam" role="group" aria-label="ระยะกล้อง"><button id="far">ระยะเดิม</button><button id="near">ใกล้ขึ้น</button></div>
+<div id="tip"><span>ลากนิ้วหรือแตะพื้นเพื่อเดิน</span></div>
+<script>
+{
+const ART = /*ART*/{};
+const W = 768, H = 512;                       // world size in game pixels
+const $ = id => document.getElementById(id), cv = $('c'), g = cv.getContext('2d');
+const img = {};
+
+// name: [anchor x, anchor y, blocking radius]
+const PROP = {bush:[18,28,13], bush_blue:[18,28,13], bush_pink:[18,28,13], rock_a:[25,41,14], rock_b:[24,41,9],
+  sapling:[35,105,6], signpost:[13,69,5], tree_pink:[82,171,10]};
+const SCENE = [['tree_pink',205,232],['sapling',520,170],['signpost',352,262],['bush',120,190],['bush_pink',292,176],['bush_blue',455,214],
+  ['bush',610,300],['bush_pink',640,176],['rock_a',560,392],['rock_b',300,392],['rock_b',430,430],['bush_blue',180,420],['bush',395,132],
+  ['sapling',96,398],['tree_pink',668,452],['bush_pink',500,470],['rock_a',90,120],['bush',250,470]]
+  .map(([n, x, y]) => ({n, x, y, r: PROP[n][2]}));
+
+const HOP = [0,0,1,1,1,1,1,0];                // hop frames that carry the monster forward
+const mobs = [[0,300,232],[0,430,300],[1,392,356],[2,470,262],[2,250,300],[0,560,250],[1,210,360],[1,610,400],[2,340,440],[0,140,300]]
+  .map(([k, x, y], i) => ({k, x, y, hx: x, hy: y, r: 9, t: i * 3.7, f: i % 8, hop: 0, dx: 0, dy: 0, wait: 1 + (i * 7 % 5) * .6}));
+const hero = {x: 330, y: 316, r: 6, dir: 0, left: false, step: 0, idle: 0, moving: false};
+
+let n = 2, dpr = 1, vw = 1, vh = 1, near = false, camX = hero.x, camY = hero.y;
+function fit() {                              // one game pixel = a whole number of screen pixels, always
+  dpr = window.devicePixelRatio || 1;
+  const wide = innerWidth >= 900 ? 1 : 0;
+  n = Math.max(1, Math.round((near ? 3 : 2) * dpr + wide * dpr));
+  while (innerWidth * dpr / n > W || innerHeight * dpr / n > H) n++;
+  vw = Math.ceil(innerWidth * dpr / n); vh = Math.ceil(innerHeight * dpr / n);
+  cv.width = vw; cv.height = vh;
+  cv.style.width = vw * n / dpr + 'px'; cv.style.height = vh * n / dpr + 'px';
+  $('near').setAttribute('aria-pressed', near); $('far').setAttribute('aria-pressed', !near);
+}
+
+// ---- input: drag = stick, tap = walk there, arrows or WASD
+const keys = {}; let stick = null, goal = null, touched = false;
+const used = () => { if (!touched) { touched = true; goal = null; $('tip').className = 'off'; } };
+const KEY = {ArrowLeft:'l',a:'l',ArrowRight:'r',d:'r',ArrowUp:'u',w:'u',ArrowDown:'d',s:'d'};
+const key = e => KEY[e.key] || KEY[{KeyA:'a',KeyD:'d',KeyW:'w',KeyS:'s'}[e.code]];
+addEventListener('keydown', e => { const k = key(e); if (k) { used(); goal = null; keys[k] = 1; e.preventDefault(); } });
+addEventListener('keyup', e => { const k = key(e); if (k) keys[k] = 0; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = 0; stick = null; });
+const at = e => [e.clientX * dpr / n, e.clientY * dpr / n];
+cv.addEventListener('pointerdown', e => { used(); const [x, y] = at(e); stick = {id: e.pointerId, x, y, dx: 0, dy: 0, drag: false}; goal = null; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => { if (!stick || e.pointerId !== stick.id) return; const [x, y] = at(e); stick.dx = x - stick.x; stick.dy = y - stick.y; if (Math.hypot(stick.dx, stick.dy) > 5) stick.drag = true; });
+const up = e => { if (!stick || e.pointerId !== stick.id) return; if (!stick.drag && e.type === 'pointerup') goal = {x: stick.x + left(), y: stick.y + topY(), t: 0}; stick = null; };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+$('far').onclick = () => { near = false; fit(); }; $('near').onclick = () => { near = true; fit(); };
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const left = () => Math.round(clamp(camX - vw / 2, 0, W - vw)), topY = () => Math.round(clamp(camY - 20 - vh / 2, 0, H - vh));
+function push(o, list) {                      // ground distances: y counts double (2:1 view)
+  for (const p of list) {
+    if (p === o) continue;
+    const dx = o.x - p.x, dy = (o.y - p.y) * 2, d = Math.hypot(dx, dy) || 1, m = o.r + p.r;
+    if (d < m) { o.x += dx / d * (m - d); o.y += dy / d * (m - d) / 2; }
+  }
+  o.x = clamp(o.x, 14, W - 14); o.y = clamp(o.y, 52, H - 8);
+}
+
+const TOUR = [[392,338],[452,352],[372,400],[300,352],[330,300],[400,270],[330,316]]; let leg = 0;
+function step(dt) {
+  let mx = (keys.r | 0) - (keys.l | 0), my = (keys.d | 0) - (keys.u | 0);
+  if (stick && stick.drag) { mx = stick.dx; my = stick.dy; }
+  if (!touched && !goal) { const [x, y] = TOUR[leg++ % TOUR.length]; goal = {x, y, t: 0}; }
+  if (goal && !mx && !my) {
+    mx = goal.x - hero.x; my = (goal.y - hero.y) * 2; goal.t += dt;
+    if (Math.hypot(mx, my) < 3 || goal.t > 9) { goal = null; mx = my = 0; }
+  }
+  const d = Math.hypot(mx, my); hero.moving = d > 0;
+  if (d) {
+    const sp = 50 * dt; hero.x += mx / d * sp; hero.y += my / d * sp / 2;
+    if (Math.abs(mx) > d * .15) hero.left = mx < 0;
+    if (Math.abs(my) > d * .15) hero.dir = my < 0 ? 1 : 0;
+    hero.step = (hero.step + sp / 3.4) % 8; hero.idle = 0;
+  } else hero.idle += dt;
+  push(hero, SCENE); push(hero, mobs);
+  camX += (hero.x - camX) * Math.min(1, dt * 6); camY += (hero.y - camY) * Math.min(1, dt * 6);
+
+  for (const m of mobs) {
+    m.t += dt;
+    if (m.hop > 0) {
+      m.hop += dt * 11; const k = Math.floor(m.hop) - 1;
+      if (k > 7) { m.hop = 0; m.wait = .8 + Math.random() * 2.6; }
+      else { if (HOP[k]) { m.x += m.dx * dt * 30; m.y += m.dy * dt * 15; } m.f = 8 + k; }
+    } else {
+      m.f = Math.floor(m.t * 7) % 8; m.wait -= dt;
+      if (m.wait < 0) {
+        const far = Math.hypot(m.hx - m.x, (m.hy - m.y) * 2) > 44, a = far ? Math.atan2((m.hy - m.y) * 2, m.hx - m.x) : Math.random() * 6.283;
+        m.dx = Math.cos(a); m.dy = Math.sin(a); m.hop = 1;
+      }
+    }
+    push(m, SCENE);
+  }
+}
+
+// ---- drawing. Everything lands on whole pixels
+function shadow(x, y, rx) {
+  g.fillStyle = 'rgba(32,52,40,.34)'; x = Math.round(x); y = Math.round(y) - 2; const ry = Math.round(rx * .42);
+  for (let j = -ry; j <= ry; j++) { const w = Math.round(rx * Math.sqrt(1 - (j / (ry + .6)) ** 2)); g.fillRect(x - w, y + j, w * 2, 1); }
+}
+function ring(cx, cy, r, c) {
+  g.fillStyle = c; let x = r, y = 0, e = 1 - r;
+  while (x >= y) {
+    for (const [a, b] of [[x,y],[y,x],[-x,y],[-y,x],[x,-y],[y,-x],[-x,-y],[-y,-x]]) g.fillRect(Math.round(cx + a), Math.round(cy + b), 1, 1);
+    y++; if (e < 0) e += 2 * y + 1; else { x--; e += 2 * (y - x) + 1; }
+  }
+}
+function draw() {
+  const L = left(), T = topY(); g.imageSmoothingEnabled = false;
+  g.drawImage(img.ground, -L, -T);
+  const all = [...SCENE, ...mobs, hero];
+  for (const o of all) shadow(o.x - L, o.y - T, o === hero ? 9 : o.n ? (o.n === 'tree_pink' ? 20 : o.r + 2) : (o.f > 9 && o.f < 15 ? 8 : 12));
+  if (goal && touched) { ring(goal.x - L, goal.y - T, 3, '#fff3da'); }
+  all.sort((a, b) => a.y - b.y);
+  for (const o of all) {
+    const x = Math.round(o.x) - L, y = Math.round(o.y) - T;
+    if (o === hero) {
+      const f = o.moving ? Math.floor(o.step) : o.idle % 3.4 > 3.25 ? 9 : o.idle % 1.4 > .7 ? 8 : 10;
+      g.save(); g.translate(x, y); if (o.left) g.scale(-1, 1);
+      g.drawImage(img.hero, f * 64, o.dir * 64, 64, 64, -32, -53, 64, 64); g.restore();
+    } else if (o.n) g.drawImage(img[o.n], x - PROP[o.n][0], y - PROP[o.n][1]);
+    else g.drawImage(img.mobs, o.f * 48, o.k * 48, 48, 48, x - 24, y - 43, 48, 48);
+  }
+  if (stick && stick.drag) {
+    const d = Math.hypot(stick.dx, stick.dy), k = Math.min(1, 14 / d), x = Math.round(stick.x + stick.dx * k), y = Math.round(stick.y + stick.dy * k);
+    ring(stick.x, stick.y, 18, '#241927'); ring(stick.x, stick.y, 17, '#fff3da');
+    for (let j = -6; j <= 6; j++) { const w = Math.round(Math.sqrt(42 - j * j)); g.fillStyle = '#241927'; g.fillRect(x - w, y + j, w * 2 + 1, 1); }
+    for (let j = -5; j <= 5; j++) { const w = Math.round(Math.sqrt(28 - j * j)); g.fillStyle = j < -1 ? '#c9525c' : '#a93649'; g.fillRect(x - w, y + j, w * 2 + 1, 1); }
+  }
+}
+let last = 0;
+function loop(t) { const dt = Math.min(.05, (t - last) / 1000 || 0); last = t; step(dt); draw(); requestAnimationFrame(loop); }
+addEventListener('resize', fit);
+Promise.all(Object.entries(ART).map(([k, u]) => new Promise(r => { const i = new Image(); i.onload = r; i.src = u; img[k] = i; }))).then(() => { fit(); requestAnimationFrame(loop); });
+window.__demo = {hero, mobs, SCENE, view: () => ({n, vw, vh, dpr})};
+}
+</script></body></html>

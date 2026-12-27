@@ -19,7 +19,9 @@ STEM = dict(r=['#c8bda0', '#e0d6bc', '#fff3d6', '#fff3d6', '#fffaea'], ol='#5c57
 FOOT = dict(r=['#5a3a2a', '#7d5540', '#a07a68'], ol='#2e1c18')
 SPOT = ['#f0dcd8', '#ffffff']
 MOUTH = '#ff7f96'
-EYE, EYE2, W = '#2a1a22', '#5b4a7a', '#ffffff'
+def mix(a, b, k=.5): return '#%02x%02x%02x' % tuple(round(x + (y - x) * k) for x, y in zip(rgb(a), rgb(b)))
+SMALL, LEAD = 1.24, 1.6                          # size of a normal monster and a pack leader (1 = 29 px wide)
+EYE, EYE2, W = '#2a1a22', '#52364a', '#ffffff'
 
 # idle: gentle squash; hop: crouch, leap, land. (squash, lift, blink)
 MOVE = [(.00, 0, 0), (.02, 0, 0), (.05, 0, 0), (.07, 0, 0), (.07, 0, 1), (.04, 0, 0), (.01, 0, 0), (-.01, 0, 0),
@@ -88,13 +90,14 @@ def face(cv, cx, y, gap, blink, ol, cheek, big=0):
             for i in range(n):
                 for j in range(n + 1):
                     if (i, j) in ((0, n), (n - 1, 0)): continue
-                    cv.put(X(s, gap + i), y + j, W if i < 1 + big and j < 2 else EYE, ol)
-        for i in range(2 + big):
+                    cv.put(X(s, gap + i), y + j, W if i < 1 + min(big, 1) and j < 2 else EYE2 if big and j == n - 1 and 0 < i < n - 1 else EYE, ol)
+        for i in range(2 + min(big, 1)):
             for j in range(2):
                 q = (X(s, gap + n + i), y + n + j)
                 if q in cv.p: cv.put(*q, cheek, ol)
     for i in range(-2, 2):
-        for j in range(2 if blink != 2 else 3): cv.put(cx + i, y + n + j, MOUTH, ol)
+        for j in range(2 if blink != 2 else 3): 
+            if not (j == 1 and blink != 2 and i in (-2, 1)): cv.put(cx + i, y + n + j, MOUTH if j < 1 else '#e8637f', ol)
 
 
 def dome(top, W, wide=.66, foot=.28):
@@ -104,14 +107,16 @@ def dome(top, W, wide=.66, foot=.28):
 def shape(cx, base, prof, sx, sy, P):
     """Body from an outline (see dome), shaded like the old monsters: flat body colour, a light rim round the top, a darker foot and right side."""
     cv = Cv(); fn, rows = prof; H = round(rows * sy); w = [max(1, round(fn((y + .5) / H) * sx)) for y in range(H)]
-    r = P['r']; y0 = round(base) - H
+    r = P['r']; y0 = round(base) - H; tone = [r[0], r[1], mix(r[1], r[2]), r[2], mix(r[2], r[3], .55), r[3], mix(r[3], r[4], .35)]
     for j, n in enumerate(w):
         for i in range(-n, n): cv.put(cx + i, y0 + j, r[2], P['ol'])
     ks = set(cv.p)
     for (x, y) in ks:
-        j = y - y0; u = (x + .5 - cx) / w[j]; inn = min(w[max(0, j - 2)], w[j]) if j > 1 else 0; edge = abs(x + .5 - cx) > inn - .6 and j < H * .55
-        c = 0 if j >= H - max(1, H // 14) else 1 if j >= H - max(3, H // 6) or u > 1.22 - .55 * j / H else 3 if edge or j < 2 else 2
-        cv.put(x, y, r[c], P['ol'])
+        j = y - y0; u = (x + .5 - cx) / w[j]; v = 2 * (j + .5) / H - 1; inn = min(w[max(0, j - 2)], w[j]) if j > 1 else 0
+        q = .42 * u + .62 * v + .42 * (u * u * abs(u) + max(0, v) ** 3)                 # 0 = plain body, + = turned away from the light
+        c = 0 if q > 1.12 or j == H - 1 else 1 if q > .84 else 2 if q > .58 else 3 if q > -.36 else 4
+        if (abs(x + .5 - cx) > inn - .6 and v < .1) or j < 2: c = 6 if u < 0 and v < -.35 else 5 if u < .75 else 4
+        cv.put(x, y, tone[c], P['ol'])
     return cv, y0, w
 
 def trim(cv):
@@ -126,9 +131,9 @@ def trim(cv):
 def sprout(cx, y, sway):
     """One small leaf leaning right, as on the old jelly."""
     cv = Cv(); r = LEAF['r']; o = LEAF['ol']
-    for j, row in enumerate(["..233.", ".1332.", ".112..", ".1....", ".1...."]):
+    for j, row in enumerate(["...233.", "..23332", ".123321", ".1121..", ".11....", ".1....."]):
         for i, ch in enumerate(row):
-            if ch != '.': cv.put(cx - 1 + i + (sway if j < 3 else 0), y - 4 + j, r[int(ch)], o)
+            if ch != '.': cv.put(cx - 1 + i + (sway if j < 3 else 0), y - 5 + j, r[int(ch)], o)
     return cv
 
 def crown(cx, y):
@@ -138,48 +143,54 @@ def crown(cx, y):
             if ch != '.': cv.put(cx - 4 + i, y - 4 + j, GOLD[int(ch)], '#4a2a18')
     cv.put(cx, y - 2, '#e0486a', '#4a2a18'); return cv
 
-def jelly(k, pal, z=1):
-    P = JELLY[pal]; sq, lift, bl = MOVE[k]; cx = FX; big = int(z > 1)
+def jelly(k, pal, z=SMALL):
+    P = JELLY[pal]; sq, lift, bl = MOVE[k]; cx = FX; big = 1 + (z > 1.5)
     cv, y0, w = shape(cx, FY - lift, dome(10, 8.3), 1.72 * z * (1 + sq), 1.9 * z * (1 - sq), P); H = len(w)
     hy = y0 + round(H * .17); hx = cx - w[round(H * .17)] + round(3 * z)                                           # shine, top left
-    for j, (a, n) in enumerate([(2, 4), (0, 5), (-1, 4), (-1, 2)] if not big else [(3, 6), (1, 7), (0, 7), (-1, 5), (-2, 4), (-2, 2)]):
+    for j, (a, n) in enumerate([(2, 4), (0, 5), (-1, 4), (-1, 2)] if big < 1 else [(3, 6), (1, 7), (0, 7), (-1, 5), (-2, 4), (-2, 2)]):
         for i in range(n):
             if (hx + a + i, hy + j) in cv.p: cv.put(hx + a + i, hy + j, W, P['ol'])
-    face(cv, cx, y0 + round(H * .42), 4 + 2 * big, bl, P['ol'], P['cheek'], big)
+    for u, v in ((.56, .30), (.68, .44), (.40, .20)):                      # small bubbles inside, right
+        x, y = cx + round(w[H // 2] * u), y0 + round(H * v); cv.put(x, y, mix(P['r'][3], W, .5), P['ol'])
+        if u < .6 and v > .25:
+            for a, b in ((1, 0), (0, 1)): cv.put(x + a, y + b, P['r'][3], P['ol'])
+    for i in range(-round(3 * z), round(3 * z)): cv.put(cx + round(w[-1] * .3) + i, y0 + H - 3, P['r'][2], P['ol'])      # light coming through at the foot
+    face(cv, cx, y0 + round(H * .42), 4 + big, bl, P['ol'], P['cheek'], big)
     top = Cv()
-    if not big: top.over(sprout(cx + 1, y0, (0, 0, 1, 1, 0, 0, -1, -1)[k % 8]))
+    if big < 2: top.over(sprout(cx + 1, y0, (0, 0, 1, 1, 0, 0, -1, -1)[k % 8]))
     top.over(cv)
-    if big: top.over(crown(cx, y0 + 1))
+    if big > 1: top.over(crown(cx, y0 + 1))
     return top.image()
 
 # old mushroom steps with its feet instead of hopping: (squash, lift, left foot, right foot)
 STEP = [(0, 0, 0, 0), (.02, 0, 1, 0), (-.02, 1, 2, 0), (-.01, 1, 1, 0), (0, 0, 0, 0), (.02, 0, 0, 1), (-.02, 1, 0, 2), (-.01, 1, 0, 1)]
-def mush(k, pal='red', z=1, face_=True):
-    P = CAPS[pal]; sq, lift, bl = MOVE[k]; a = b = 0; cx = FX; big = int(z > 1)
+def mush(k, pal='red', z=SMALL, face_=True):
+    P = CAPS[pal]; sq, lift, bl = MOVE[k]; a = b = 0; cx = FX; big = 1 + (z > 1.5)
     if 8 <= k < 16: sq, lift, a, b = STEP[k - 8]; bl = 0
     base = FY - lift; out = Cv()
     for s, up in ((-1, a), (1, b)):                                          # brown feet
         for j in range(round(4 * z)):
             for i in range(round(4 * z)):
                 if j == round(4 * z) - 1 and i in (0, round(4 * z) - 1): continue
-                x = round(cx + s * 4.4 * z) - round(2 * z) + i; out.put(x, FY - round(4 * z) + j - up * (1 + big), FOOT['r'][2 if j == 1 and i < 2 else 1 if j < 2 * z else 0], FOOT['ol'])
+                x = round(cx + s * 4.4 * z) - round(2 * z) + i; out.put(x, FY - round(4 * z) + j - up * big, FOOT['r'][2 if j == 1 and i < 2 else 1 if j < 2 * z else 0], FOOT['ol'])
     st, y1, w = shape(cx, base - round(2 * z), (lambda v: 4 if v < .85 else 3.6, 6), 1.75 * z * (1 + sq), 2.15 * z * (1 - sq), STEM)
     cy = y1 + round(2.0 * z); cap, y0, w = shape(cx, cy, dome(8, 8.3, .74, .12), 1.72 * z * (1 + sq * .7), 1.82 * z * (1 - sq * .8), P); H = len(w)
-    if face_: face(st, cx, cy + 1 + big, 2 + big, bl, STEM['ol'], '#ff9fb0', big)
+    if face_: face(st, cx, cy + 1 + big, 1 + big, bl, STEM['ol'], '#ff9fb0', big)
     out.over(st); R = w[-3]
     ks = set(cap.p)
     for (x, y) in ks:
-        if y - y0 >= H - round(2.2 * z): cap.put(x, y, P['r'][1 if y - y0 < H - 1 else 0], P['ol'])
+        e = H - round(2.4 * z) - round(1.2 * (1 - ((x + .5 - cx) / R) ** 2))              # under side with gills, curved like the rim
+        if y - y0 >= e: cap.put(x, y, mix(P['r'][0], P['ol'], .35) if y - y0 == H - 1 else P['r'][0] if y - y0 == e or (x - cx) % 3 == 0 else P['r'][1], P['ol'])
     for s in (-1, 1):                                                       # white spots where the old one has them: two slanted, two at the rim, one low in the middle
         for u, v, a, b, sl in ((.36, .34, 2.6, 3.0, -.45), (.80, .66, 1.9, 2.2, .3)):
             X, Y = cx + s * R * u, y0 + H * v
             for (x, y) in ks:
                 dy = (y + .5 - Y) / b / z; dx = (x + .5 - X + s * (y + .5 - Y) * sl) / a / z
-                if abs(dx) ** 2.6 + abs(dy) ** 2.6 <= 1: cap.put(x, y, SPOT[0] if dy > .7 else SPOT[1], P['ol'])
+                if abs(dx) ** 2.6 + abs(dy) ** 2.6 <= 1: cap.put(x, y, mix(P['r'][3], W, .45) if dy > .72 else SPOT[0] if dy > .4 or dx * s > .8 else SPOT[1], P['ol'])
     for (x, y) in ks:
         if -2 * z <= x - cx < 2 * z and 0 <= y - y0 - round(H * .66) < 2 * z: cap.put(x, y, SPOT[1], P['ol'])
     out.over(cap)
-    if big and face_: out.over(crown(cx, y0 + 1))
+    if big > 1 and face_: out.over(crown(cx, y0 + 1))
     return out.image()
 
 MOSS = ['#5fa844', '#93d158']
@@ -242,7 +253,7 @@ def melt(im, i):
     return o
 
 MOBS = [lambda k: jelly(k, 'mint'), lambda k: jelly(k, 'straw'), lambda k: mush(k), lambda k: mush(k, 'violet'),
-        lambda k: jelly(k, 'mint', 1.45), lambda k: jelly(k, 'straw', 1.45), lambda k: mush(k, 'red', 1.45), lambda k: mush(k, 'violet', 1.45)]
+        lambda k: jelly(k, 'mint', LEAD), lambda k: jelly(k, 'straw', LEAD), lambda k: mush(k, 'red', LEAD), lambda k: mush(k, 'violet', LEAD)]
 def row(m):
     fr = [m(k) for k in range(17)]; return fr + [melt(fr[16], i) for i in range(1, 6)]
 def sheet():

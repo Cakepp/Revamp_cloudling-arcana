@@ -6,16 +6,20 @@ import math, random
 from PIL import Image
 C, FX, FY = 64, 32, 57
 def rgb(h): return tuple(int(h[i:i+2], 16) for i in (1, 3, 5))
+# Colours, faces and outlines follow the old game's monsters (Cake, 27 Dec: "make them like the old ones"), redrawn at the new size.
+# r = dark -> light: under side, shade, body, rim light, shine
 JELLY = {
- 'mint':  dict(r=['#1f7f86', '#36a9a3', '#5fd0bd', '#97ecd3', '#d6fdec'], ol='#143a45', glow='#8ff5d6', cheek='#ff9db0'),
- 'straw': dict(r=['#a8305a', '#d64f77', '#f47e9a', '#ffaebb', '#ffe0e2'], ol='#4a1530', glow='#ffc2b8', cheek='#ff5f7c'),
+ 'mint':  dict(r=['#4a9f90', '#57bda8', '#6fe0c8', '#97e9d7', '#ffffff'], ol='#28514a', cheek='#ff9fb8'),
+ 'straw': dict(r=['#c0708a', '#e0899f', '#ff9cb5', '#ffb8ca', '#ffffff'], ol='#5c3841', cheek='#ff7894'),
 }
-LEAF = dict(r=['#3b7a3a', '#5fa844', '#93d158', '#cdf08a'], ol='#1d4028')
-CAP = dict(r=['#8e2b45', '#c24350', '#e56a55', '#f79a6a', '#ffcf9a'], ol='#3f1530')
-CAPS = {'red': CAP, 'violet': dict(r=['#4a3478', '#7552c9', '#a77bff', '#c9a6ff', '#ead8ff'], ol='#241a45')}
-STEM = dict(r=['#b98a72', '#dfb793', '#f6dcb8', '#fff3da'], ol='#4b2a35')
-SPOT = ['#e8c6a6', '#fff4dc']
-EYE, EYE2, W = '#2a1a33', '#5b4a7a', '#ffffff'
+LEAF = dict(r=['#4f9a45', '#7fd06a', '#a5e88a', '#d2f7b0'], ol='#334e27')
+CAPS = {'red': dict(r=['#a8353f', '#c8464f', '#ff6b6b', '#ff9494', '#ffffff'], ol='#5c2727'),
+        'violet': dict(r=['#5a3ea6', '#7552c9', '#a77bff', '#c0a0ff', '#ffffff'], ol='#3c2c5c')}
+STEM = dict(r=['#c8bda0', '#e0d6bc', '#fff3d6', '#fff3d6', '#fffaea'], ol='#5c574d')
+FOOT = dict(r=['#5a3a2a', '#7d5540', '#a07a68'], ol='#2e1c18')
+SPOT = ['#f0dcd8', '#ffffff']
+MOUTH = '#ff7f96'
+EYE, EYE2, W = '#2a1a22', '#5b4a7a', '#ffffff'
 
 # idle: gentle squash; hop: crouch, leap, land. (squash, lift, blink)
 MOVE = [(.00, 0, 0), (.02, 0, 0), (.05, 0, 0), (.07, 0, 0), (.07, 0, 1), (.04, 0, 0), (.01, 0, 0), (-.01, 0, 0),
@@ -59,20 +63,56 @@ def blob(cx, base, rx, h, ramp, ol, wide=.62, cut=(.20, .48, .74, .92), pw=2.0):
     return trim(cv)
 
 def eyes(cv, cx, y, gap, blink, ol, cheek):
+    """Old small face, only for the wisp."""
     for sx in (-1, 1):
         x = cx + sx * gap - (1 if sx < 0 else 0)
-        if blink == 2:                                                       # hit: squeezed shut  > <
-            for a, b in ((0, 0), (1, 1), (2, 2), (1, 3), (0, 4)): cv.put(x + (a if sx < 0 else 1 - a), y + b - 1, EYE, ol)
-        elif blink:
-            for a in (-1, 0, 1): cv.put(x + a, y + 2, EYE, ol)
-        else:
-            for a in range(2):
-                for b in range(4): cv.put(x + a, y + b, EYE, ol)
-            cv.put(x, y, W, ol); cv.put(x + 1, y + 3, EYE2, ol)
+        for a in range(2):
+            for b in range(4): cv.put(x + a, y + b, EYE, ol)
+        cv.put(x, y, W, ol); cv.put(x + 1, y + 3, EYE2, ol)
         for a in range(2):
             q = (cx + sx * (gap + 3) + sx * a, y + 4)
             if q in cv.p: cv.put(*q, cheek, ol)
     for a, b in ((-1, 0), (0, 1), (1, 0)): cv.put(cx + a, y + 4 + b, EYE, ol)
+
+def face(cv, cx, y, gap, blink, ol, cheek, big=0):
+    """Face of the old game: chunky dark eyes with a white glint on the inner top corner, pink cheeks, small pink mouth.
+    Drawn mirrored around the line between columns cx-1 and cx; y = top of the eyes, gap = clear columns from the middle to an eye."""
+    n = 3 + big; X = lambda s, i: cx + i if s > 0 else cx - 1 - i
+    for s in (-1, 1):
+        if blink == 2:                                                       # hit: squeezed shut  > <
+            for j, i in enumerate((2, 1, 0, 1, 2)):
+                for e in (0, 1): cv.put(X(s, gap + i + e), y + j - 1, EYE, ol)
+        elif blink:
+            for i in range(n): cv.put(X(s, gap + i), y + n - 1, EYE, ol); cv.put(X(s, gap + i), y + n - 2, EYE, ol) if i in (0, n - 1) else None
+        else:
+            for i in range(n):
+                for j in range(n + 1):
+                    if (i, j) in ((0, n), (n - 1, 0)): continue
+                    cv.put(X(s, gap + i), y + j, W if i < 1 + big and j < 2 else EYE, ol)
+        for i in range(2 + big):
+            for j in range(2):
+                q = (X(s, gap + n + i), y + n + j)
+                if q in cv.p: cv.put(*q, cheek, ol)
+    for i in range(-2, 2):
+        for j in range(2 if blink != 2 else 3): cv.put(cx + i, y + n + j, MOUTH, ol)
+
+
+def dome(top, W, wide=.66, foot=.28):
+    """Outline W wide (half) and `top` rows high in old-game pixels: round on top, widest at `wide`, pulled in a little at the foot."""
+    return lambda v: W * (1 - abs((wide - v) / wide) ** 2.2) ** (1 / 2.05) if v < wide else W * (1 - ((v - wide) / (1 - wide)) ** 2.6 * foot), top
+
+def shape(cx, base, prof, sx, sy, P):
+    """Body from an outline (see dome), shaded like the old monsters: flat body colour, a light rim round the top, a darker foot and right side."""
+    cv = Cv(); fn, rows = prof; H = round(rows * sy); w = [max(1, round(fn((y + .5) / H) * sx)) for y in range(H)]
+    r = P['r']; y0 = round(base) - H
+    for j, n in enumerate(w):
+        for i in range(-n, n): cv.put(cx + i, y0 + j, r[2], P['ol'])
+    ks = set(cv.p)
+    for (x, y) in ks:
+        j = y - y0; u = (x + .5 - cx) / w[j]; inn = min(w[max(0, j - 2)], w[j]) if j > 1 else 0; edge = abs(x + .5 - cx) > inn - .6 and j < H * .55
+        c = 0 if j >= H - max(1, H // 14) else 1 if j >= H - max(3, H // 6) or u > 1.22 - .55 * j / H else 3 if edge or j < 2 else 2
+        cv.put(x, y, r[c], P['ol'])
+    return cv, y0, w
 
 def trim(cv):
     """Remove 1px nubs where the curve just touches a new column."""
@@ -84,14 +124,11 @@ def trim(cv):
     return cv
 
 def sprout(cx, y, sway):
+    """One small leaf leaning right, as on the old jelly."""
     cv = Cv(); r = LEAF['r']; o = LEAF['ol']
-    for b in range(3): cv.put(cx, y - b, r[1], o)
-    L = ["..23.", ".2332", "12221", ".110."]
-    for j, row in enumerate(L):
+    for j, row in enumerate(["..233.", ".1332.", ".112..", ".1....", ".1...."]):
         for i, ch in enumerate(row):
-            if ch == '.': continue
-            cv.put(cx + 1 + i + (sway > 0), y - 5 + j - (sway > 0), r[int(ch)], o)
-            cv.put(cx - 1 - i + (sway < 0) * -1, y - 4 + j - (sway < 0), r[max(0, int(ch) - (i > 2))], o)
+            if ch != '.': cv.put(cx - 1 + i + (sway if j < 3 else 0), y - 4 + j, r[int(ch)], o)
     return cv
 
 def crown(cx, y):
@@ -102,51 +139,50 @@ def crown(cx, y):
     cv.put(cx, y - 2, '#e0486a', '#4a2a18'); return cv
 
 def jelly(k, pal, z=1):
-    P = JELLY[pal]; sq, lift, bl = MOVE[k]; base = FY - lift
-    rx, h = 13.2 * z * (1 + sq), 20.5 * z * (1 - sq); cx = FX
-    cv = blob(cx, base, rx, h, P['r'], P['ol'])
-    keys = set(cv.p)
-    # light passing through the jelly: a soft glow low on the shaded side, and a paler foot
-    for (x, y) in keys:
-        dx = (x + .5 - cx - rx * .42) / (rx * .44); dy = (y + .5 - base + h * .17) / (h * .115)
-        if dx * dx + dy * dy <= 1: cv.put(x, y, P['r'][2], P['ol'])
-    # window highlight
-    hx, hy = round(cx - rx * .52), round(base - h * .80)
-    for a, b in ((1, 0), (2, 0), (3, 0), (0, 1), (1, 1), (2, 1), (-1, 2), (0, 2), (-1, 3)): cv.put(hx + a, hy + b, W, P['ol'])
-    cv.put(hx - 1, hy + 5, W, P['ol'])
-    for u, v in ((.62, .62), (.45, .76)): cv.put(round(cx + rx * u), round(base - h * v), P['glow'], P['ol'])
-    eyes(cv, cx, round(base - h * .53), round(4 * z), bl, P['ol'], P['cheek'])
+    P = JELLY[pal]; sq, lift, bl = MOVE[k]; cx = FX; big = int(z > 1)
+    cv, y0, w = shape(cx, FY - lift, dome(10, 8.3), 1.72 * z * (1 + sq), 1.9 * z * (1 - sq), P); H = len(w)
+    hy = y0 + round(H * .17); hx = cx - w[round(H * .17)] + round(3 * z)                                           # shine, top left
+    for j, (a, n) in enumerate([(2, 4), (0, 5), (-1, 4), (-1, 2)] if not big else [(3, 6), (1, 7), (0, 7), (-1, 5), (-2, 4), (-2, 2)]):
+        for i in range(n):
+            if (hx + a + i, hy + j) in cv.p: cv.put(hx + a + i, hy + j, W, P['ol'])
+    face(cv, cx, y0 + round(H * .42), 4 + 2 * big, bl, P['ol'], P['cheek'], big)
     top = Cv()
-    if z == 1: top.over(sprout(cx, round(base - h), (0, 0, 1, 1, 0, 0, -1, -1)[k % 8]))
+    if not big: top.over(sprout(cx + 1, y0, (0, 0, 1, 1, 0, 0, -1, -1)[k % 8]))
     top.over(cv)
-    if z > 1: top.over(crown(cx, round(base - h) + 1))
+    if big: top.over(crown(cx, y0 + 1))
     return top.image()
 
-def mush(k, pal='red', z=1, face=True):
-    CAP = CAPS[pal]
-    sq, lift, bl = MOVE[k]; base = FY - lift; cx = FX
-    out = Cv()
-    for sx in (-1, 1):                                                      # feet
-        out.over(blob(cx + sx * 4 * z, base + (1 if lift else 0), 3 * z, 4 * z, STEM['r'][:1] + STEM['r'][:1] + STEM['r'][1:3] + STEM['r'][2:3], STEM['ol']))
-    sh = 13 * z * (1 - sq)
-    st = blob(cx, base - 2, 7.6 * z * (1 + sq), sh, [STEM['r'][0], STEM['r'][1], STEM['r'][2], STEM['r'][2], STEM['r'][3]], STEM['ol'], wide=.5)
-    ey = round(base - 2 - sh * .62)
-    if face: eyes(st, cx, ey, round(3 * z), bl, STEM['ol'], '#f59a8c')
-    out.over(st)
-    ch = 14.5 * z * (1 - sq * .8); cb = round(base - 2 - sh * .66); rx = 14.2 * z * (1 + sq * .8)
-    cap = blob(cx, cb, rx, ch, CAP['r'], CAP['ol'], wide=.72)
+# old mushroom steps with its feet instead of hopping: (squash, lift, left foot, right foot)
+STEP = [(0, 0, 0, 0), (.02, 0, 1, 0), (-.02, 1, 2, 0), (-.01, 1, 1, 0), (0, 0, 0, 0), (.02, 0, 0, 1), (-.02, 1, 0, 2), (-.01, 1, 0, 1)]
+def mush(k, pal='red', z=1, face_=True):
+    P = CAPS[pal]; sq, lift, bl = MOVE[k]; a = b = 0; cx = FX; big = int(z > 1)
+    if 8 <= k < 16: sq, lift, a, b = STEP[k - 8]; bl = 0
+    base = FY - lift; out = Cv()
+    for s, up in ((-1, a), (1, b)):                                          # brown feet
+        for j in range(round(4 * z)):
+            for i in range(round(4 * z)):
+                if j == round(4 * z) - 1 and i in (0, round(4 * z) - 1): continue
+                x = round(cx + s * 4.4 * z) - round(2 * z) + i; out.put(x, FY - round(4 * z) + j - up * (1 + big), FOOT['r'][2 if j == 1 and i < 2 else 1 if j < 2 * z else 0], FOOT['ol'])
+    st, y1, w = shape(cx, base - round(2 * z), (lambda v: 4 if v < .85 else 3.6, 6), 1.75 * z * (1 + sq), 2.15 * z * (1 - sq), STEM)
+    cy = y1 + round(2.0 * z); cap, y0, w = shape(cx, cy, dome(8, 8.3, .74, .12), 1.72 * z * (1 + sq * .7), 1.82 * z * (1 - sq * .8), P); H = len(w)
+    if face_: face(st, cx, cy + 1 + big, 2 + big, bl, STEM['ol'], '#ff9fb0', big)
+    out.over(st); R = w[-3]
     ks = set(cap.p)
-    for u, v, a, b in ((-.42, .60, 3.3, 2.5), (.34, .72, 2.7, 1.9), (.66, .34, 2.2, 1.9), (-.86, .28, 1.7, 1.7), (.02, .28, 2.0, 1.4)):
-        X, Y = cx + rx * u, cb - ch * v
-        for (x, y) in ks:
-            dx, dy = (x + .5 - X) / a / z, (y + .5 - Y) / b / z
-            if dx * dx + dy * dy <= 1: cap.put(x, y, SPOT[0] if dx + dy > .75 or u > .5 else SPOT[1], CAP['ol'])
-    for (x, y) in ks:                                                       # gills: dark lip under the cap
-        if (x, y + 1) not in ks: cap.put(x, y, CAP['r'][0], CAP['ol'])
+    for (x, y) in ks:
+        if y - y0 >= H - round(2.2 * z): cap.put(x, y, P['r'][1 if y - y0 < H - 1 else 0], P['ol'])
+    for s in (-1, 1):                                                       # white spots where the old one has them: two slanted, two at the rim, one low in the middle
+        for u, v, a, b, sl in ((.36, .34, 2.6, 3.0, -.45), (.80, .66, 1.9, 2.2, .3)):
+            X, Y = cx + s * R * u, y0 + H * v
+            for (x, y) in ks:
+                dy = (y + .5 - Y) / b / z; dx = (x + .5 - X + s * (y + .5 - Y) * sl) / a / z
+                if abs(dx) ** 2.6 + abs(dy) ** 2.6 <= 1: cap.put(x, y, SPOT[0] if dy > .7 else SPOT[1], P['ol'])
+    for (x, y) in ks:
+        if -2 * z <= x - cx < 2 * z and 0 <= y - y0 - round(H * .66) < 2 * z: cap.put(x, y, SPOT[1], P['ol'])
     out.over(cap)
-    if z > 1 and face: out.over(crown(cx, round(cb - ch) + 1))
+    if big and face_: out.over(crown(cx, y0 + 1))
     return out.image()
 
+MOSS = ['#5fa844', '#93d158']
 ROCK = dict(r=['#5d5a6e', '#7d7a8a', '#a09a9f', '#c2b9b2', '#e0d6c6'], ol='#2e2a3c')
 def rock(big):
     """Round river stone with a moss cap, 64x64, same foot anchor as the mobs."""
@@ -156,7 +192,7 @@ def rock(big):
     cx, rx, h = parts[0]
     for (x, y) in list(cv.p):
         u, v = (x + .5 - cx) / rx, (FY - y) / h
-        if v > .80 - .10 * math.sin(x * 1.7) and u < .55: cv.put(x, y, LEAF['r'][2 if v > .9 and u < 0 else 1], LEAF['ol'])
+        if v > .80 - .10 * math.sin(x * 1.7) and u < .55: cv.put(x, y, MOSS[1 if v > .9 and u < 0 else 0], '#1d4028')
     for a, b in ((0, 0), (1, 1), (1, 2), (2, 3)): cv.put(cx + 2 + a, FY - round(h * .55) + b, P['r'][1], P['ol'])
     return cv.image()
 

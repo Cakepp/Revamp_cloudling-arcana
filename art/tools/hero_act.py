@@ -6,7 +6,7 @@ import math
 import numpy as np
 from PIL import Image
 import hero
-from hero import ID, NAMES, HEAD_H, load, fix_heads, top, mat, blink, back
+from hero import ID, NAMES, HEAD_H, load, fix_heads, top, mat, blink, back, rear, rear_walk
 
 STEEL = [(72, 78, 104), (142, 154, 178), (206, 217, 226), (255, 255, 255)]
 GOLD = [(140, 88, 44), (222, 172, 82)]
@@ -81,7 +81,7 @@ class Pic:
                     if d < best: best = d; side = (x - ax - k * vx) * .6 + (y - ay - k * vy) * .8
                 if best <= 2.15: px[x, y] = C((1 if side > .4 else 2) - far) if side > -1.1 else C(3 - far)
                 if math.hypot(x - hx, y - hy) <= 1.6: px[x, y] = K(1 if x + y > hx + hy + .5 or far else 2)
-        s.part(px)
+        hero.nubs(px); s.part(px)
     def sword(s, hand, deg, L=17):
         px = {}; c, n = math.cos(math.radians(deg)), math.sin(math.radians(deg)); hx, hy = hand
         for y in range(64):
@@ -159,19 +159,17 @@ class Pic:
 
 def poses(d, kit):
     """d = 0 facing down-right, 1 facing up-right. Returns columns 0-27."""
-    fr = fix_heads(load()); s0 = fr[6]; walk = fr if not d else [back(f) for f in fr][::-1]
-    f0 = (lambda f: f) if not d else back
-    walk = walk + [f0(hero.idle(s0)), f0(blink(s0)) if not d else f0(s0), f0(s0)]
-    st, wide = base(s0), base(fr[4]); face = hurtface(st)
-    if d: st, wide, face = back(st), back(wide), back(st)
+    fr = fix_heads(load()); s0 = fr[6]; st, wide = base(s0), base(fr[4]); face = hurtface(st); out = []
     N = (29, 28) if not d else (34, 28); F = (36, 27) if not d else (27, 27)      # near and far shoulder
-    out = []
-    for f in walk:
-        p = Pic()
-        if not d: kit.stow(p, d)
-        kit.hair_behind(p, f, d); p.body(kit.dress(f, d))
-        if d: kit.stow(p, d)
-        out.append(Image.fromarray(p.a))
+    if d:
+        bk = back(st); st = rear(bk, (2, 0, 0), (-1.6, 0, 0)); wide = rear(bk, (5, 0, 0), (-5, 0, .2)); face = st
+        for k, f in enumerate(rear_walk(bk) + [hero.idle(st), st, st]):              # arms swing against the legs
+            b = top(f) - top(bk); w = math.cos(k / 4 * math.pi) if k < 8 else .25; m = lambda p, q: (p[0] + (q[0] - p[0]) * (w + 1) / 2, p[1] + b + (q[1] - p[1]) * (w + 1) / 2)
+            p = Pic(); kit.hair_behind(p, f, d); p.arm([(F[0], F[1] + b), m((23, 32), (25, 32)), m((20.5, 36.5), (28, 35))], True)
+            p.body(kit.dress(f, d)); kit.stow(p, d); p.arm([(36, 28 + b), m((40, 32.5), (37.5, 34)), m((42.5, 35.5), (36, 39))]); kit.shoulder(p, (36, 28 + b)); out.append(Image.fromarray(p.a))
+    else:
+        for f in fr + [hero.idle(s0), blink(s0), s0]:
+            p = Pic(); kit.stow(p, d); kit.hair_behind(p, f, d); p.body(kit.dress(f, d)); out.append(Image.fromarray(p.a))
     def pic(body, near, far, held=None, behind=False, dx=0, dy=0, smear=None, star=None, armback=False, stow=False, late=None):
         """held = function(pic) drawing the weapon; behind = weapon is behind the body."""
         p = Pic(); o = lambda q: (q[0] + dx, q[1] + dy)

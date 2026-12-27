@@ -1,8 +1,7 @@
-"""Hero sheet (red-scarf girl) for the revamp sample.
+"""The hero (red-scarf girl): walk frames, back view and its legs. hero_act.py builds the sheets from these.
 In : art/ref/jp_urban_studio_64_walk_SE_8f.png  (nb3-pixel-craft, CC0) - 8 walk frames facing down-right
-Out: a 64x64-cell sheet, 11 columns x 2 rows: walk 0-7, breathe 8, blink 9, stand 10; row 0 = facing down-right, row 1 = facing up-right.
 Left-facing directions are mirrored by the game. Foot anchor is (FX, FY)."""
-import os
+import math, os
 import numpy as np
 from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -86,7 +85,7 @@ def idle(f):
 
 def back(f):
     """Down-right frame -> up-right frame. Mirrored, then the front of the body is repainted as the back.
-    Played in reverse order the planted foot moves the right way for walking away from the camera."""
+    Only good for the head and torso: mirrored legs step the wrong way, so rear() gives it new ones."""
     g = f[:, ::-1].copy(); m = mat(g); t = top(g)
     xs = np.where((g[t:t + HEAD_H] >= 0).any(0))[0]; x0 = int(xs[0])
     solid = g >= 0
@@ -107,19 +106,56 @@ def back(f):
             elif m[y, x] in ('line', 'skirt') and y < t + 25 and solid[y - 1:y + 2, x - 1:x + 2].all(): g[y, x] = ID['cream', 0]
     return g
 
-def frames():
-    fr = fix_heads(load()); st = fr[6]
-    row0 = fr + [idle(st), blink(st), st]
-    row1 = [back(f) for f in fr][::-1] + [back(idle(st)), back(st), back(st)]
-    return [row0, row1]
+def nubs(px):
+    """Drop single pixels that stick out of a shape."""
+    for q in [q for q in px if sum((q[0] + a, q[1] + b) in px for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))) < 2]: del px[q]
+
+def limb(put, a, b, r0, r1, m, dark):
+    """Tapered limb on the index picture, lit from the left."""
+    (ax, ay), (bx, by) = a, b; vx, vy = bx - ax, by - ay; L = vx * vx + vy * vy or 1; n = len(PAL[m]) - 1
+    for y in range(64):
+        for x in range(64):
+            k = max(0, min(1, ((x - ax) * vx + (y - ay) * vy) / L)); dx, dy = x - ax - k * vx, y - ay - k * vy
+            if math.hypot(dx, dy) <= r0 + (r1 - r0) * k: put[x, y] = ID[m, max(0, n - dark - (dx > .6))]
+
+def leg(g, hip, foot, lift, pitch, dark):
+    """One leg seen from behind while walking up-right: thigh, knee bending forward (right), sock, shoe with the toe to the right."""
+    hx, hy = hip; ax, ay = foot[0], foot[1] - lift - 3 - (pitch > .3)
+    A, B = 5.8, 6.1; D = min(math.hypot(ax - hx, ay - hy), A + B - .05); u = math.atan2(ay - hy, ax - hx)
+    q = math.acos(max(-1, min(1, (A * A + D * D - B * B) / (2 * A * D)))); knee = (hx + A * math.cos(u - q), hy + A * math.sin(u - q))
+    px = {}; limb(px, hip, knee, 2.2, 2.0, 'skin', dark); limb(px, knee, (ax, ay), 2.0, 1.6, 'skin', dark)
+    mid = (knee[0] + (ax - knee[0]) * .5, knee[1] + (ay - knee[1]) * .5); limb(px, mid, (ax, ay), 1.9, 1.6, 'sock', dark)
+    c, n = math.cos(pitch), math.sin(pitch)
+    for y in range(64):                                                          # shoe: round heel, sole darker
+        for x in range(64):
+            X, Y = x - ax, y - ay - 1.6; a, b = X * c + Y * n, -X * n + Y * c
+            if -2.2 <= a <= 3.6 and -1.2 + max(0, a - 1.5) * .45 <= b <= 1.35: px[x, y] = ID['shoe', 0 if b > .5 or dark else 1]
+    nubs(px)
+    for (x, y) in px:
+        for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            if (x + a, y + b) not in px: g[y + b, x + a] = ID['line', 0]
+    for (x, y), v in px.items(): g[y, x] = v
+
+def rear(torso, right, left, bob=0):
+    """Back view = torso (already seen from behind) on new legs. right / left = (forward, lift, pitch) of each foot;
+    forward > 0 is up-right, the way the hero goes. The left leg is the far one."""
+    t = top(torso); up = torso.copy(); up[t + 31:] = -1
+    if bob: up = np.roll(up, bob, 0)
+    g = np.full_like(torso, -1); hy = t + bob + 28.5
+    for (f, lift, pitch), x, y, dark in ((left, 29.6, 53, 1), (right, 34.2, 54, 0)):
+        leg(g, (x, hy), (x - .6 + f, y - f * .3), lift, pitch, dark)
+    k = up >= 0; g[k] = up[k]; return g
+
+def stride(k):
+    """Foot of a leg at walk step k (0-8): 0 lands in front, 0-4 on the ground sliding back, 4-8 swings forward."""
+    k %= 8
+    if k <= 4: return 5.4 - 2.7 * k, 0, (-.25, 0, 0, .1, .55)[int(k)]
+    u = (k - 4) / 4; return -5.4 * math.cos(u * math.pi), (0, 3.4, 3.0, 1.4)[int(k) - 4], (0, .75, .3, -.1)[int(k) - 4]
+
+BOB = [0, 1, 0, -1, 0, 1, 0, -1]
+def rear_walk(torso): return [rear(torso, stride(k), stride(k + 4), BOB[k]) for k in range(8)]
 
 def image(f):
     o = np.zeros((64, 64, 4), np.uint8); k = f >= 0
     o[k] = np.c_[COLS[f[k]], np.full(k.sum(), 255)]
     return Image.fromarray(o)
-
-def sheet():
-    rows = frames(); s = Image.new('RGBA', (64 * len(rows[0]), 128))
-    for r, row in enumerate(rows):
-        for i, f in enumerate(row): s.paste(image(f), (i * 64, r * 64))
-    return s

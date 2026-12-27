@@ -23,7 +23,8 @@ function sprite(im, sx, sy, x, y, left, white) {                    // 64x64 cel
 }
 function heroFrame() {
   if (P.dead) return P.dieT < .2 ? 25 : P.dieT < .5 ? 26 : 27; const a = P.act;
-  if (a) { const k = Math.min(1, a.t / a.l); return a.k === 'atk' ? 11 + Math.min(5, Math.floor(k * 6)) : a.k === 'cast' ? 17 + Math.min(5, Math.floor(k * 6)) : 23 + (k > .5 ? 1 : 0); }
+  if (a && !(P.moving && a.k === 'hurt')) {   // never slide in the hurt pose while walking away
+    const k = Math.min(1, a.t / a.l); return a.k === 'atk' ? 11 + Math.min(5, Math.floor(k * 6)) : a.k === 'cast' ? 17 + Math.min(5, Math.floor(k * 6)) : 23 + (k > .5 ? 1 : 0); }
   if (P.moving) return Math.floor(P.step); return P.idle % 3.4 > 3.25 ? 9 : P.idle % 1.4 > .7 ? 8 : 10;
 }
 function mobFrame(m) {
